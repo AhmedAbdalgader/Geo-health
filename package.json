@@ -27,6 +27,10 @@
   "homepage": "https://github.com/AhmedAbdalgader/Geo-health#readme",
   "dependencies": {
     "@tailwindcss/vite": "^4.2.4",
-    "tailwindcss": "^4.2.4"
+    "ol": "^10.9.0",
+    "ol-contextmenu": "^6.0.0",
+    "ol-ext": "^4.0.38",
+    "tailwindcss": "^4.2.4",
+    "vue3-openlayers": "^12.2.2"
   }
 }

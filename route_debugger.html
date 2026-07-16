@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Route Debugger - JSON Response Visualizer</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            margin: 0; 
+            padding: 10px; 
+            background: #f5f5f5; 
+        }
+        .container { 
+            display: flex; 
+            gap: 10px; 
+            height: 100vh; 
+        }
+        .controls { 
+            width: 400px; 
+            background: white; 
+            padding: 15px; 
+            border-radius: 5px; 
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1); 
+            overflow-y: auto; 
+        }
+        .map-container { 
+            flex: 1; 
+            background: white; 
+            border-radius: 5px; 
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1); 
+            overflow: hidden; 
+        }
+        #map { 
+            height: 100%; 
+            width: 100%; 
+        }
+        textarea { 
+            width: 100%; 
+            height: 200px; 
+            font-family: monospace; 
+            font-size: 11px; 
+            border: 1px solid #ddd; 
+            border-radius: 3px; 
+            padding: 5px; 
+            resize: vertical; 
+        }
+        button { 
+            background: #007cba; 
+            color: white; 
+            border: none; 
+            padding: 10px 20px; 
+            border-radius: 3px; 
+            cursor: pointer; 
+            margin: 5px 0; 
+        }
+        button:hover { background: #005a87; }
+        .info { 
+            background: #e7f3ff; 
+            border: 1px solid #b3d9ff; 
+            border-radius: 3px; 
+            padding: 10px; 
+            margin: 10px 0; 
+            font-size: 12px; 
+        }
+        .error { 
+            background: #ffebee; 
+            border: 1px solid #f8bbd9; 
+            border-radius: 3px; 
+            padding: 10px; 
+            margin: 10px 0; 
+            color: #c62828; 
+        }
+        .success { 
+            background: #e8f5e8; 
+            border: 1px solid #4caf50; 
+            border-radius: 3px; 
+            padding: 10px; 
+            margin: 10px 0; 
+            color: #2e7d32; 
+        }
+        .coordinate-info { 
+            background: #f9f9f9; 
+            border: 1px solid #ddd; 
+            border-radius: 3px; 
+            padding: 8px; 
+            font-family: monospace; 
+            font-size: 11px; 
+            margin: 5px 0; 
+        }
+        h1 { 
+            color: #333; 
+            font-size: 18px; 
+            margin-top: 0; 
+        }
+        h2 { 
+            color: #555; 
+            font-size: 14px; 
+            border-bottom: 1px solid #eee; 
+            padding-bottom: 5px; 
+        }
+        .example-btn { 
+            background: #4caf50; 
+            font-size: 11px; 
+            padding: 5px 10px; 
+        }
+        .example-btn:hover { background: #388e3c; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="controls">
+            <h1>🛣️ Route Debugger</h1>
+            
+            <div class="info">
+                <strong>Purpose:</strong> Paste JSON responses from routing.py to visualize the calculated route and debug coordinate/path issues.
+            </div>
+            
+            <h2>JSON Response Input</h2>
+            <textarea id="jsonInput" placeholder='Paste your JSON response here, e.g.:
+{
+  "path": {
+    "type": "MultiLineString", 
+    "crs": {"type": "name", "properties": {"name": "EPSG:3857"}},
+    "coordinates": [[[x1,y1], [x2,y2], ...]]
+  },
+  "distance": 1.234
+}'></textarea>
+            
+            <button onclick="loadExampleJSON()" class="example-btn">Load Example JSON</button>
+            <button onclick="processJSON()">🗺️ Visualize Route</button>
+            <button onclick="clearMap()">🧹 Clear Map</button>
+            
+            <div id="status"></div>
+            
+            <h2>Route Information</h2>
+            <div id="routeInfo">
+                <div class="info">No route loaded. Paste JSON and click "Visualize Route".</div>
+            </div>
+            
+            <h2>Coordinate Details</h2>
+            <div id="coordDetails">
+                <div class="info">Route coordinates will appear here after processing.</div>
+            </div>
+        </div>
+        
+        <div class="map-container">
+            <div id="map"></div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+    <script>
+        let map, routeLayer, startMarker, endMarker;
+        
+        // Initialize map
+        function initMap() {
+            map = L.map('map').setView([-3.2, 29.7], 10);
+            
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+            
+            // Add scale control
+            L.control.scale().addTo(map);
+        }
+        
+        // Convert Web Mercator (EPSG:3857) to WGS84 (EPSG:4326)
+        function webMercatorToWGS84(x, y) {
+            const lon = (x / 20037508.34) * 180;
+            let lat = (y / 20037508.34) * 180;
+            lat = 180 / Math.PI * (2 * Math.atan(Math.exp(lat * Math.PI / 180)) - Math.PI / 2);
+            return [lat, lon];
+        }
+        
+        // Clear existing layers
+        function clearMap() {
+            if (routeLayer) {
+                map.removeLayer(routeLayer);
+                routeLayer = null;
+            }
+            if (startMarker) {
+                map.removeLayer(startMarker);
+                startMarker = null;
+            }
+            if (endMarker) {
+                map.removeLayer(endMarker);
+                endMarker = null;
+            }
+            
+            document.getElementById('status').innerHTML = '<div class="info">Map cleared.</div>';
+            document.getElementById('routeInfo').innerHTML = '<div class="info">No route loaded.</div>';
+            document.getElementById('coordDetails').innerHTML = '<div class="info">Route coordinates will appear here after processing.</div>';
+        }
+        
+        // Load example JSON
+        function loadExampleJSON() {
+            const exampleJSON = {
+                "path": {
+                    "type": "MultiLineString",
+                    "crs": {"type": "name", "properties": {"name": "EPSG:3857"}},
+                    "coordinates": [[[3307628.93, -366090.26], [3307635.45, -366088.12], [3307645.23, -366084.89], [3307658.11, -366079.45], [3307672.88, -366072.33], [3307689.45, -366063.78], [3307708.12, -366053.95], [3307728.67, -366042.11], [3307751.34, -366028.89], [3307775.89, -366014.45], [3307802.23, -365999.12], [3307830.11, -365982.78], [3307859.67, -365965.23], [3307890.78, -365946.89], [3307923.45, -365927.67], [3307957.89, -365907.45], [3307994.11, -365886.23], [3308032.45, -365863.78], [3308072.67, -365840.12], [3308114.89, -365815.45], [3308159.11, -365789.78], [3308205.45, -365762.89], [3308253.78, -365734.67], [3308304.11, -365705.23], [3308356.45, -365674.45], [3308410.78, -365642.34], [3308467.11, -365608.89], [3308525.45, -365574.11], [3308585.78, -365538.00], [3308648.11, -365500.56], [3308712.45, -365461.78], [3308778.78, -365421.67], [3308847.11, -365380.23], [3308917.45, -365337.45], [3308989.78, -365293.34], [3309064.11, -365247.89], [3309140.45, -365201.11], [3309218.78, -365153.00], [3309299.11, -365103.56], [3309381.45, -365052.78], [3309465.78, -365000.67], [3309552.11, -364947.23], [3309640.45, -364892.45], [3309730.78, -364836.34], [3309823.11, -364778.89], [3309917.45, -364720.11], [3310014.11, -364660.00], [3310112.45, -364598.56], [3310212.78, -364535.78], [3310315.11, -364471.67], [3310419.45, -364406.23], [3310525.78, -364339.45], [3310634.11, -364271.34], [3310744.45, -364201.89], [3310856.78, -364131.11], [3310971.11, -364059.00], [3311087.45, -363985.56], [3311205.78, -363910.78], [3311326.11, -363834.67], [3311448.45, -363757.23], [3311572.78, -363678.45], [3311699.11, -363598.34], [3311827.45, -363516.89], [3311957.78, -363434.11], [3312090.11, -363350.00], [3312224.45, -363264.56], [3312360.78, -363177.78], [3312499.11, -363089.67], [3312639.45, -363000.23], [3312781.78, -362909.45], [3312926.11, -362817.34], [3313072.45, -362723.89], [3313220.78, -362629.11], [3313371.11, -362533.00], [3313523.45, -362435.56], [3313677.78, -362336.78], [3313834.11, -362236.67], [3313992.45, -362135.23], [3314152.78, -362032.45], [3314315.11, -361928.34], [3314479.45, -361822.89], [3314645.78, -361716.11], [3314814.11, -361608.00], [3314984.45, -361498.56], [3315156.78, -361387.78], [3315331.11, -361275.67], [3315507.45, -361162.23], [3315685.78, -361047.45], [3315866.11, -360931.34], [3316048.45, -360813.89], [3316232.78, -360695.11], [3316419.11, -360575.00], [3316607.45, -360453.56], [3316797.78, -360330.78], [3316990.11, -360206.67], [3317184.45, -360081.23], [3317380.78, -359954.45], [3317579.11, -359826.34], [3317779.45, -359696.89], [3317981.78, -359566.11], [3318186.11, -359434.00], [3318392.45, -359300.56], [3318600.78, -359165.78], [3318811.11, -359029.67], [3319023.45, -358892.23], [3319237.78, -358753.45], [3319454.11, -358613.34], [3319672.45, -358471.89], [3319892.78, -358329.11], [3320115.11, -358185.00], [3320339.45, -358039.56], [3320565.78, -357892.78], [3320794.11, -357744.67], [3321024.45, -357595.23], [3321256.78, -357444.45], [3321491.11, -357292.34], [3321727.45, -357138.89], [3321965.78, -356984.11], [3322206.11, -356828.00], [3322448.45, -356670.56], [3322692.78, -356511.78], [3322939.11, -356351.67], [3323187.45, -356190.23], [3323437.78, -356027.45], [3323690.11, -355863.34], [3323944.45, -355697.89], [3324200.78, -355531.11], [3324459.11, -355363.00], [3324719.45, -355193.56], [3324981.78, -355022.78], [3325246.11, -354850.67], [3325512.45, -354677.23], [3325780.78, -354502.45], [3326051.11, -354326.34], [3326323.45, -354148.89], [3326597.78, -353970.11], [3326874.11, -353790.00], [3327152.45, -353608.56], [3327432.78, -353425.78], [3327715.11, -353241.67], [3327999.45, -353056.23], [3328285.78, -352869.45], [3328574.11, -352681.34], [3328864.45, -352491.89], [3329156.78, -352301.11], [3329451.11, -352109.00], [3329747.45, -351915.56], [3330045.78, -351720.78], [3330346.11, -351524.67], [3330648.45, -351327.23], [3330952.78, -351128.45], [3331259.11, -350928.34], [3331567.45, -350726.89], [3331877.78, -350524.11], [3332190.11, -350320.00], [3332504.45, -350114.56], [3332820.78, -349907.78], [3333139.11, -349699.67], [3333459.45, -349490.23], [3333781.78, -349279.45], [3334106.11, -349067.34], [3334432.45, -348853.89], [3334760.78, -348639.11], [3335091.11, -348423.00], [3335423.45, -348205.56], [3335757.78, -347986.78], [3336094.11, -347766.67], [3336432.45, -347545.23], [3336772.78, -347322.45], [3337115.11, -347098.34], [3337459.45, -346872.89], [3337805.78, -346646.11], [3338154.11, -346418.00], [3338504.45, -346188.56], [3338856.78, -345957.78], [3339211.11, -345725.67], [3339567.45, -345492.23], [3339925.78, -345257.45], [3340286.11, -345021.34], [3340648.45, -344783.89], [3341012.78, -344545.11], [3341379.11, -344305.00], [3341747.45, -344063.56], [3342117.78, -343820.78], [3342490.11, -343576.67], [3342864.45, -343331.23], [3343240.78, -343084.45], [3343619.11, -342836.34], [3343999.45, -342586.89], [3344381.78, -342336.11], [3344766.11, -342084.00], [3345152.45, -341830.56], [3345540.78, -341575.78], [3345931.11, -341319.67], [3346323.45, -341062.23], [3346717.78, -340803.45], [3347114.11, -340543.34], [3347512.45, -340281.89], [3347912.78, -340019.11], [3348315.11, -339755.00], [3348719.45, -339489.56], [3349125.78, -339222.78], [3349534.11, -338954.67], [3349944.45, -338685.23], [3350356.78, -338414.45], [3350771.11, -338142.34], [3351187.45, -337868.89], [3351605.78, -337594.11], [3352026.11, -337318.00], [3352448.45, -337040.56], [3352872.78, -336761.78], [3353299.11, -336481.67], [3353727.45, -336200.23], [3354157.78, -335917.45], [3354590.11, -335633.34], [3355024.45, -335347.89], [3355460.78, -335061.11], [3355899.11, -334773.00], [3356339.45, -334483.56], [3356781.78, -334192.78], [3357226.11, -333900.67], [3357672.45, -333607.23], [3358120.78, -333312.45], [3358571.11, -333016.34], [3359023.45, -332718.89], [3359477.78, -332420.11], [3359934.11, -332120.00], [3360392.45, -331818.56], [3360852.78, -331515.78], [3361315.11, -331211.67], [3361779.45, -330906.23], [3362245.78, -330599.45], [3362714.11, -330291.34], [3363184.45, -329981.89], [3363656.78, -329671.11], [3364131.11, -329359.00], [3364607.45, -329045.56], [3365085.78, -328730.78], [3365566.11, -328414.67], [3366048.45, -328097.23], [3366532.78, -327778.45], [3367019.11, -327458.34], [3367507.45, -327136.89], [3367997.78, -326814.11], [3368490.11, -326490.00], [3368984.45, -326164.56], [3369480.78, -325837.78], [3369979.11, -325509.67], [3370479.45, -325180.23], [3370981.78, -324849.45], [3371486.11, -324517.34], [3371992.45, -324183.89], [3372500.78, -323849.11], [3373011.11, -323513.00], [3373523.45, -323175.56], [3374037.78, -322836.78], [3374554.11, -322496.67], [3375072.45, -322155.23], [3375592.78, -321812.45], [3376115.11, -321468.34], [3376639.45, -321122.89], [3377165.78, -320776.11], [3377694.11, -320428.00]]]
+                },
+                "distance": 1.669
+            };
+            
+            document.getElementById('jsonInput').value = JSON.stringify(exampleJSON, null, 2);
+            document.getElementById('status').innerHTML = '<div class="info">Example JSON loaded. Click "Visualize Route" to display.</div>';
+        }
+        
+        // Process JSON and visualize route
+        function processJSON() {
+            const jsonText = document.getElementById('jsonInput').value.trim();
+            
+            if (!jsonText) {
+                document.getElementById('status').innerHTML = '<div class="error">Please paste JSON response first.</div>';
+                return;
+            }
+            
+            let data;
+            try {
+                data = JSON.parse(jsonText);
+            } catch (e) {
+                document.getElementById('status').innerHTML = '<div class="error">Invalid JSON format: ' + e.message + '</div>';
+                return;
+            }
+            
+            // Validate required fields
+            if (!data.path || !data.path.coordinates) {
+                document.getElementById('status').innerHTML = '<div class="error">JSON must contain path.coordinates field.</div>';
+                return;
+            }
+            
+            // Clear existing layers
+            clearMap();
+            
+            try {
+                const coordinates = data.path.coordinates;
+                const distance = data.distance || 'Unknown';
+                const crs = data.path.crs ? data.path.crs.properties.name : 'Unknown';
+                
+                // Process coordinates
+                let allCoords = [];
+                let lineSegments = [];
+                
+                // Handle MultiLineString format
+                if (data.path.type === 'MultiLineString') {
+                    coordinates.forEach(lineString => {
+                        let segmentCoords = [];
+                        lineString.forEach(coord => {
+                            if (crs === 'EPSG:3857') {
+                                const [lat, lon] = webMercatorToWGS84(coord[0], coord[1]);
+                                const wgs84Coord = [lat, lon];
+                                allCoords.push(wgs84Coord);
+                                segmentCoords.push(wgs84Coord);
+                            } else {
+                                // Assume already in WGS84
+                                const wgs84Coord = [coord[1], coord[0]]; // [lat, lon]
+                                allCoords.push(wgs84Coord);
+                                segmentCoords.push(wgs84Coord);
+                            }
+                        });
+                        if (segmentCoords.length > 0) {
+                            lineSegments.push(segmentCoords);
+                        }
+                    });
+                } else if (data.path.type === 'LineString') {
+                    let segmentCoords = [];
+                    coordinates.forEach(coord => {
+                        if (crs === 'EPSG:3857') {
+                            const [lat, lon] = webMercatorToWGS84(coord[0], coord[1]);
+                            const wgs84Coord = [lat, lon];
+                            allCoords.push(wgs84Coord);
+                            segmentCoords.push(wgs84Coord);
+                        } else {
+                            // Assume already in WGS84
+                            const wgs84Coord = [coord[1], coord[0]]; // [lat, lon]
+                            allCoords.push(wgs84Coord);
+                            segmentCoords.push(wgs84Coord);
+                        }
+                    });
+                    lineSegments.push(segmentCoords);
+                }
+                
+                if (allCoords.length === 0) {
+                    throw new Error('No valid coordinates found');
+                }
+                
+                // Draw route
+                routeLayer = L.featureGroup();
+                
+                lineSegments.forEach((segment, index) => {
+                    const polyline = L.polyline(segment, {
+                        color: index === 0 ? '#0066cc' : '#0066cc',
+                        weight: 4,
+                        opacity: 0.8
+                    });
+                    routeLayer.addLayer(polyline);
+                });
+                
+                routeLayer.addTo(map);
+                
+                // Add start and end markers
+                if (allCoords.length >= 2) {
+                    const startCoord = allCoords[0];
+                    const endCoord = allCoords[allCoords.length - 1];
+                    
+                    startMarker = L.marker(startCoord, {
+                        icon: L.icon({
+                            iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
+                            shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+                            iconSize: [25, 41],
+                            iconAnchor: [12, 41],
+                            popupAnchor: [1, -34],
+                            shadowSize: [41, 41]
+                        })
+                    }).addTo(map).bindPopup('<b>🟢 START POINT</b><br>Lat: ' + startCoord[0].toFixed(6) + '<br>Lon: ' + startCoord[1].toFixed(6));
+                    
+                    endMarker = L.marker(endCoord, {
+                        icon: L.icon({
+                            iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
+                            shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+                            iconSize: [25, 41],
+                            iconAnchor: [12, 41],
+                            popupAnchor: [1, -34],
+                            shadowSize: [41, 41]
+                        })
+                    }).addTo(map).bindPopup('<b>🔴 END POINT</b><br>Lat: ' + endCoord[0].toFixed(6) + '<br>Lon: ' + endCoord[1].toFixed(6));
+                }
+                
+                // Fit map to route
+                map.fitBounds(routeLayer.getBounds(), {padding: [20, 20]});
+                
+                // Update info panels
+                document.getElementById('status').innerHTML = '<div class="success">✅ Route visualized successfully!</div>';
+                
+                const totalSegments = lineSegments.length;
+                const totalPoints = allCoords.length;
+                
+                document.getElementById('routeInfo').innerHTML = `
+                    <div class="coordinate-info">
+                        <strong>📏 Distance:</strong> ${typeof distance === 'number' ? distance.toFixed(3) + ' km' : distance}<br>
+                        <strong>📍 Total Points:</strong> ${totalPoints}<br>
+                        <strong>🛣️ Line Segments:</strong> ${totalSegments}<br>
+                        <strong>🌐 Coordinate System:</strong> ${crs}<br>
+                        <strong>📐 Geometry Type:</strong> ${data.path.type}
+                    </div>
+                `;
+                
+                let coordDetailsHTML = '<div class="coordinate-info"><strong>🔢 Coordinate Sample:</strong><br>';
+                const sampleSize = Math.min(5, allCoords.length);
+                for (let i = 0; i < sampleSize; i++) {
+                    const coord = allCoords[i];
+                    const label = i === 0 ? 'START' : i === allCoords.length - 1 ? 'END' : `Point ${i + 1}`;
+                    coordDetailsHTML += `${label}: ${coord[0].toFixed(6)}, ${coord[1].toFixed(6)}<br>`;
+                }
+                if (totalPoints > sampleSize) {
+                    coordDetailsHTML += `... and ${totalPoints - sampleSize} more points<br>`;
+                }
+                coordDetailsHTML += '</div>';
+                
+                document.getElementById('coordDetails').innerHTML = coordDetailsHTML;
+                
+            } catch (e) {
+                document.getElementById('status').innerHTML = '<div class="error">Error processing route: ' + e.message + '</div>';
+                console.error('Route processing error:', e);
+            }
+        }
+        
+        // Initialize on page load
+        window.onload = function() {
+            initMap();
+            
+            // Add keyboard shortcut
+            document.addEventListener('keydown', function(e) {
+                if (e.ctrlKey && e.key === 'Enter') {
+                    processJSON();
+                }
+            });
+        };
+    </script>
+</body>
+</html>

@@ -169,8 +169,8 @@ def get_closest_facilities(loc, srid):
         selectQuery = """
             SELECT *
             FROM (
-                SELECT gid, name_en, amenity, nearest_node_id, geom,
-                    ROW_NUMBER() OVER(PARTITION BY amenity ORDER BY geom <-> ST_Transform(ST_SetSRID(ST_MakePoint(%s, %s), %s), %s)) AS rn
+                SELECT gid, name_en, amenity, nearest_node_id, ST_AsGeoJSON(geom) as geom,
+                    ROW_NUMBER() OVER(PARTITION BY amenity ORDER BY geom <-> ST_Transform(ST_SetSRID(ST_MakePoint(%s, %s), %s), 4326)) AS rn
                 FROM facilities_kh
             ) AS ranked_table
             WHERE rn = 1;
@@ -179,7 +179,6 @@ def get_closest_facilities(loc, srid):
         params = (
             float(loc[0]),
             float(loc[1]),
-            int(srid),
             int(srid),
         )
         
