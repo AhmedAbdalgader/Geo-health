@@ -23,16 +23,26 @@
       :zoom="zoom"
       :projection="projection"
     />
-
-    <ol-tile-layer>
-      <!-- <ol-source-tile-json
-                url="https://maps.gnosis.earth/ogcapi/collections/NaturalEarth:raster:HYP_HR_SR_OB_DR/map/tiles/WebMercatorQuad?f=tilejson"
-                crossOrigin="anonymous" /> -->
-      <ol-source-xyz
-        url="http://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png"
+  
+    <!-- <ol-vector-tile-layer>
+      <ol-source-vector-tile
+        url="https://basemaps.arcgis.com/arcgis/rest/services/World_Basemap_v2/VectorTileServer/tile/{z}/{y}/{x}.pbf"
         crossOrigin="anonymous"
+        :format="mvtFormat"
       />
-      <!-- <ol-source-bxyz url="http://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png"  crossOrigin="anonymous" /> -->
+    </ol-vector-tile-layer> -->
+
+    <ol-tile-layer class="gray-basemap">
+    <ol-source-osm />
+    <!-- <ol-source-xyz
+  url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+  crossOrigin="anonymous"
+/> -->
+      <!-- <ol-source-xyz
+        url='https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+        crossOrigin="anonymous"
+      /> -->
+
       <!-- <ol-source-xyz url="http://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png" crossOrigin="anonymous" /> -->
     </ol-tile-layer>
 
@@ -73,7 +83,6 @@ import { ref } from "vue";
 // import { Style, Stroke, Fill } from 'ol/style';
 // Use the store
 // const stateStore = useStateStore()
-
 // Reactive variables
 // Khartoum center: IN EPSG:3857 3621107,1755552
 const center = ref([3621107, 1755552]); // Default center for Sudan
@@ -296,7 +305,7 @@ const Sudan = [3610000, 1750000, 3630000, 1760000];
 
 
 <!-- Your styles stay the same -->
-<style scoped>
+<style scoped >
 .popup {
   background: black;
   border: 1px solid #ccc;
